@@ -86,17 +86,22 @@ int main(int argc, char **argv) {
     amp_t *d_psi;
     CHECK(cudaMalloc(&d_psi, bytes));
 
-    /* "Прогрев": первый вызов CUDA медленный (инициализация), его не считаем */
+    int grid_zz = (int)((dim + BLOCK - 1) / BLOCK);
+    int grid_x  = (int)((half + BLOCK - 1) / BLOCK);
+    double c = cos(H * DT), s = sin(H * DT);
+
+    /* "Прогрев": первый вызов CUDA и ПЕРВЫЙ запуск каждого ядра медленные
+       (CUDA 12 загружает код ядра на GPU только при первом запуске).
+       Запускаем каждое ядро один раз до замера. Результат прогрева не важен:
+       перед замером вектор заново копируется с CPU. */
     CHECK(cudaMemcpy(d_psi, h_psi, bytes, cudaMemcpyHostToDevice));
+    apply_zz<<<grid_zz, BLOCK>>>(d_psi, n, dim);
+    apply_x<<<grid_x, BLOCK>>>(d_psi, 0, half, c, s);
     CHECK(cudaDeviceSynchronize());
 
     cudaEvent_t t_start, k_start, k_end, t_end;
     cudaEventCreate(&t_start); cudaEventCreate(&k_start);
     cudaEventCreate(&k_end);   cudaEventCreate(&t_end);
-
-    int grid_zz = (int)((dim + BLOCK - 1) / BLOCK);
-    int grid_x  = (int)((half + BLOCK - 1) / BLOCK);
-    double c = cos(H * DT), s = sin(H * DT);
 
     cudaEventRecord(t_start);
     CHECK(cudaMemcpy(d_psi, h_psi, bytes, cudaMemcpyHostToDevice));   /* CPU -> GPU */

@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 .env
 cpu_omp
+gpu_cuda
