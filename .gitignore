@@ -8,3 +8,4 @@ cpu_omp
 gpu_cuda
 mm_cpu
 mm_gpu
+anneal

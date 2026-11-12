@@ -25,9 +25,15 @@ model the QPU from real hardware runs and published data, and find the break-eve
 | Repository and measurement rules (5 repeats, median, CSV) | done |
 | Task 1 — CPU OpenMP simulator, validated against exact solution | **done, measured** |
 | Task 1 — GPU CUDA simulator, validated (same ⟨Z⟩ as CPU) | **done**, full benchmark next |
-| Task 1 — quantum circuit (Qiskit), simulator + real QPU | next |
+| Task 1 — quantum circuit (Qiskit), `tasks/spins/qpu_qiskit.py` | code written, gate logic checked against CPU result; Qiskit/QPU runs next |
+| Task 2 — matmul CPU (OpenMP) + GPU (CUDA), `tasks/matmul/` | code written, CPU checked against NumPy; benchmarks next |
+| Task 3 — simulated annealing (OpenMP) + QAOA (Qiskit), `tasks/qubo/` | code written, annealer tested; QAOA runs next |
+| QPU time/cost model, `qpu_model/model.py` | code written; CPU part fitted to our data, **QPU parameters are assumptions** until measured |
+| Smart scheduler + trace-driven simulation, `scheduler/simulate.py` | code written, runs end-to-end; outputs are **not results yet** (assumed QPU parameters) |
 | Real QPU access | IBM Quantum is not available in Kazakhstan; **Quantum Inspire (QuTech) account works** — Tuna-5/9/17 superconducting QPUs |
-| Task 2, Task 3, QPU model, scheduler | planned |
+
+**Honest status:** only Task 1 on CPU is fully measured. Everything else is code that
+is written and tested for correctness, with measurements starting now.
 
 ## Task 1 results so far (laptop: i7-11800H 8C/16T, RTX 3050 4 GB)
 
