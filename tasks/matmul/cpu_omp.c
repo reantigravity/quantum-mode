@@ -14,7 +14,7 @@
  *   Порядок циклов i-k-j: внутренний цикл идёт по строке B и строке C подряд
  *   в памяти, поэтому кэш используется хорошо (тема W4: память).
  *
- * Сборка:  gcc -O2 -fopenmp -o mm_cpu cpu_omp.c
+ * Сборка:  gcc -O3 -march=native -fopenmp -o mm_cpu cpu_omp.c
  * Запуск:  ./mm_cpu n threads
  * Вывод:   n,threads,time_s,gflops,checksum
  *          checksum (сумма всех C) должен совпадать с GPU-версией.

@@ -12,18 +12,31 @@ qaoa_qiskit.py — Задача 3, версия QPU: та же балансир�
        "стоимость":  RZZ(2*gamma*w_i*w_j) на КАЖДОЙ паре (i, j)
                      (E = const + 2 * sum_{i<j} w_i w_j Z_i Z_j);
        "смешивание": RX(2*beta) на каждом кубите.
-  4. Углы gamma, beta подбирает КЛАССИЧЕСКИЙ оптимизатор (COBYLA), гоняя схему
-     много раз — это гибридный цикл CPU <-> QPU, именно его накладные
-     расходы (очередь, задержка на каждую итерацию) важны для нашего проекта.
-  5. Измеряем схему shots раз, берём лучшее найденное разбиение.
+  4. Углы gamma, beta подбирает КЛАССИЧЕСКИЙ оптимизатор (COBYLA), много раз
+     запуская схему. Это гибридный цикл CPU <-> QPU: на настоящем QPU каждая
+     итерация = отдельное задание с задержкой и очередью.
+  5. Измеряем схему shots раз.
 
-Почему это "спорная" задача: схема требует n(n-1)/2 RZZ-гейтов на слой
-(все пары), на реальном QPU это глубокая шумная схема, а отжиг на CPU
-уже находит оптимум за миллисекунды. Проверяем гипотезу H3.
+Как мы считаем здесь:
+  - Состояние схемы считаем напрямую в numpy (qaoa_state) — это быстрее и не
+    требует Qiskit. Та же схема строится и в Qiskit (build_qaoa) — для числа
+    гейтов, запуска на симуляторе Aer и на настоящем QPU.
+    Режим check сверяет numpy с Qiskit.
+  - Оптимизация идеальная (без шума, точные вероятности) — это ВЕРХНЯЯ оценка
+    того, что может QAOA. На реальном QPU будет хуже.
+  - Слой p стартует с лучших углов слоя p-1 (плюс нулевой новый слой), поэтому
+    результат не может стать хуже с ростом p.
 
-Запуск (venv с qiskit, qiskit-aer, scipy):
-    python3 qaoa_qiskit.py 8 2          # n=8 задач, p=2 слоя
+Что считать успехом. При n <= 12 всего 2^n <= 4096 разбиений, и 1000 случайных
+попыток тоже почти всегда находят оптимум. Поэтому "QAOA нашёл оптимум" ничего
+не значит. Честная метрика: p_optimal — вероятность получить оптимум за ОДИН
+shot — против p_random (случайное угадывание). Отношение = выигрыш QAOA.
+
+Запуск:
+    python3 qaoa_qiskit.py 8 2          # n=8 задач, до p=2 слоёв
     python3 qaoa_qiskit.py sweep        # n=4..12, p=1..3 -> results/qubo_qaoa.csv
+    python3 qaoa_qiskit.py check        # сверка numpy с Qiskit (нужен qiskit)
+Нужны numpy и scipy; qiskit и qiskit-aer — для check и для сэмплирования на Aer.
 """
 import csv
 import itertools
@@ -33,9 +46,6 @@ import time
 
 import numpy as np
 from scipy.optimize import minimize
-from qiskit import QuantumCircuit, transpile
-from qiskit.quantum_info import Statevector
-from qiskit_aer import AerSimulator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "results", "qubo_qaoa.csv")
@@ -54,20 +64,41 @@ def make_weights(n, seed=1):
     return w
 
 
-def imbalance_table(w):
-    """|sum w_i s_i| для всех 2^n разбиений. Индекс: бит q = кубит q (как в Qiskit)."""
-    n = len(w)
+def signs(n):
+    """z[q][idx] = +1/-1: значение спина q в разбиении idx (бит q = кубит q, как в Qiskit)."""
     idx = np.arange(2 ** n)
-    total = np.zeros(2 ** n)
-    for q in range(n):
-        s = 1 - 2 * ((idx >> q) & 1)          # бит 0 -> +1 (машина A), 1 -> -1 (B)
-        total += w[q] * s
-    return np.abs(total)
+    return [1 - 2 * ((idx >> q) & 1) for q in range(n)]
+
+
+def imbalance_table(w):
+    """|sum w_i s_i| для всех 2^n разбиений."""
+    return np.abs(sum(wi * z for wi, z in zip(w, signs(len(w)))))
+
+
+def qaoa_state(w, gammas, betas):
+    """Состояние после схемы QAOA (numpy). Те же гейты, что в build_qaoa."""
+    n = len(w)
+    wn = np.array(w) / max(w)                        # нормируем: углы порядка 1
+    z = signs(n)
+    # sum_{i<j} wn_i wn_j z_i z_j = ((sum wn_i z_i)^2 - sum wn_i^2) / 2
+    zz = (sum(a * b for a, b in zip(wn, z)) ** 2 - np.sum(wn ** 2)) / 2.0
+    psi = np.full(2 ** n, 2.0 ** (-n / 2), dtype=complex)
+    for g, b in zip(gammas, betas):
+        psi = psi * np.exp(-1j * g * zz)             # все RZZ(2 g wn_i wn_j) = exp(-i g wn wn ZZ)
+        c, s = np.cos(b), np.sin(b)                  # RX(2b) = [[c, -i s], [-i s, c]]
+        u = np.array([[c, -1j * s], [-1j * s, c]])
+        for q in range(n):
+            t = psi.reshape([2] * n)
+            ax = n - 1 - q
+            psi = np.moveaxis(np.tensordot(u, t, axes=([1], [ax])), 0, ax).reshape(-1)
+    return psi
 
 
 def build_qaoa(w, gammas, betas, measure=False):
+    """Та же схема в Qiskit (для числа гейтов, Aer и настоящего QPU)."""
+    from qiskit import QuantumCircuit
     n = len(w)
-    wn = np.array(w) / max(w)                 # нормируем, чтобы углы были порядка 1
+    wn = np.array(w) / max(w)
     qc = QuantumCircuit(n)
     qc.h(range(n))
     for g, b in zip(gammas, betas):
@@ -80,64 +111,112 @@ def build_qaoa(w, gammas, betas, measure=False):
     return qc
 
 
-def expected_cost(params, w, table, p):
-    """Среднее (дисбаланс^2) по состоянию схемы — это и минимизирует оптимизатор."""
-    probs = Statevector(build_qaoa(w, params[:p], params[p:])).probabilities()
-    return float(np.dot(probs, table ** 2))
+def expected_cost(params, w, table2, p):
+    """Среднее (дисбаланс^2) по состоянию схемы — это минимизирует оптимизатор."""
+    probs = np.abs(qaoa_state(w, params[:p], params[p:])) ** 2
+    return float(np.dot(probs, table2))
 
 
-def run_qaoa(n, p, shots=1000, seed=1, starts=4):
-    w = make_weights(n, seed)
+def optimize(w, p_max, seed=1, random_starts=3):
+    """Оптимизируем слой за слоем: p стартует с углов p-1. Возвращает список по p."""
     table = imbalance_table(w)
-    optimum = table.min()
+    table2 = table ** 2
     rng = np.random.default_rng(seed)
-    t0 = time.perf_counter()
-    best_res, evals = None, 0
-    for _ in range(starts):                   # несколько стартов: оптимизатор застревает
-        x0 = rng.uniform(0, np.pi, 2 * p)
-        res = minimize(expected_cost, x0, args=(w, table, p), method="COBYLA",
-                       options={"maxiter": 200})
-        evals += res.nfev
-        if best_res is None or res.fun < best_res.fun:
-            best_res = res
-    opt_time = time.perf_counter() - t0
+    results, prev, evals = [], None, 0
+    for p in range(1, p_max + 1):
+        starts = []
+        if prev is not None:                          # тёплый старт: старые слои + нулевой новый
+            g, b = prev[:p - 1], prev[p - 1:]
+            starts.append(np.concatenate([g, [0.0], b, [0.0]]))
+        starts += [rng.uniform(0, np.pi, 2 * p) for _ in range(random_starts)]
+        best = None
+        for x0 in starts:
+            res = minimize(expected_cost, x0, args=(w, table2, p), method="COBYLA",
+                           options={"maxiter": 300})
+            evals += res.nfev
+            if best is None or res.fun < best.fun:
+                best = res
+        prev = best.x
+        results.append(dict(p=p, x=best.x, cost=best.fun, evals=evals))
+    return table, results
 
-    sim = AerSimulator()
-    qc = transpile(build_qaoa(w, best_res.x[:p], best_res.x[p:], measure=True), sim)
-    counts = sim.run(qc, shots=shots).result().get_counts()
-    found = min(table[int(bits, 2)] for bits in counts)
-    p_opt = sum(c for bits, c in counts.items() if table[int(bits, 2)] == optimum) / shots
-    p_random = float(np.mean(table == optimum))   # шанс угадать оптимум случайно
-    rzz = build_qaoa(w, best_res.x[:p], best_res.x[p:]).count_ops().get("rzz", 0)
-    return dict(n=n, p=p, shots=shots, optimum=int(optimum), qaoa_best=int(found),
-                p_optimal=p_opt, p_random=p_random, circuit_evals=evals,
-                rzz_gates=rzz, opt_time_s=opt_time)
+
+def sample(w, x, p, shots, seed=1):
+    """shots измерений: на Aer, если есть Qiskit, иначе numpy по тем же вероятностям."""
+    try:
+        from qiskit import transpile
+        from qiskit_aer import AerSimulator
+        sim = AerSimulator(seed_simulator=seed)
+        qc = transpile(build_qaoa(w, x[:p], x[p:], measure=True), sim)
+        counts = sim.run(qc, shots=shots).result().get_counts()
+        return {int(bits, 2): c for bits, c in counts.items()}, "aer"
+    except ImportError:
+        probs = np.abs(qaoa_state(w, x[:p], x[p:])) ** 2
+        draws = np.random.default_rng(seed).choice(len(probs), size=shots, p=probs / probs.sum())
+        idx, cnt = np.unique(draws, return_counts=True)
+        return dict(zip(idx.tolist(), cnt.tolist())), "numpy"
+
+
+def run_qaoa(n, p_max, shots=1000, seed=1):
+    w = make_weights(n, seed)
+    t0 = time.perf_counter()
+    table, results = optimize(w, p_max, seed)
+    opt_time = time.perf_counter() - t0
+    optimum = table.min()
+    p_random = float(np.mean(table == optimum))       # шанс угадать оптимум случайно
+    rows = []
+    for r in results:
+        p = r["p"]
+        probs = np.abs(qaoa_state(w, r["x"][:p], r["x"][p:])) ** 2
+        p_opt = float(probs[table == optimum].sum())  # точная вероятность оптимума за 1 shot
+        counts, backend = sample(w, r["x"], p, shots, seed)
+        found = min(table[i] for i in counts)
+        rows.append(dict(n=n, p=p, shots=shots, optimum=int(optimum), best_in_shots=int(found),
+                         p_optimal=round(p_opt, 5), p_random=round(p_random, 5),
+                         gain_vs_random=round(p_opt / p_random, 2),
+                         mean_cost=round(r["cost"], 2), circuit_evals=r["evals"],
+                         rzz_gates=p * n * (n - 1) // 2, sampler=backend,
+                         opt_time_s=round(opt_time, 3)))
+    return rows
+
+
+def check():
+    """Сверка: numpy-состояние должно совпасть с состоянием схемы Qiskit."""
+    from qiskit.quantum_info import Statevector
+    w = make_weights(6)
+    g, b = [0.37, 0.81], [0.52, 0.19]
+    a = qaoa_state(w, g, b)
+    q = Statevector(build_qaoa(w, g, b)).data
+    diff = float(np.max(np.abs(np.abs(a) ** 2 - np.abs(q) ** 2)))
+    print("max |prob_numpy - prob_qiskit| = %.2e  (%s)" % (diff, "OK" if diff < 1e-9 else "MISMATCH"))
 
 
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
         return
+    if sys.argv[1] == "check":
+        check()
+        return
     if sys.argv[1] == "sweep":
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
         with open(OUT, "w", newline="") as f:
             wr = None
             for n in range(4, 13, 2):
-                for p in (1, 2, 3):
-                    r = run_qaoa(n, p)
+                for r in run_qaoa(n, 3):
                     if wr is None:
                         wr = csv.DictWriter(f, fieldnames=list(r))
                         wr.writeheader()
                     wr.writerow(r)
                     f.flush()
-                    print(r, flush=True)
+                    print(",".join(str(v) for v in r.values()), flush=True)
         print("saved to", os.path.normpath(OUT))
         return
     n, p = int(sys.argv[1]), int(sys.argv[2])
     print("weights:", make_weights(n))
-    r = run_qaoa(n, p)
-    for k, v in r.items():
-        print("%-14s %s" % (k, v))
+    for r in run_qaoa(n, p):
+        print("p=%d  P(optimum per shot)=%.4f  random=%.4f  gain x%.2f  mean cost %.1f  [%s]" % (
+            r["p"], r["p_optimal"], r["p_random"], r["gain_vs_random"], r["mean_cost"], r["sampler"]))
 
 
 if __name__ == "__main__":

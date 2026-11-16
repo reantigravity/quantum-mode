@@ -14,7 +14,7 @@
  *   Разница = накладные расходы на передачу данных (overhead в законе Амдала).
  *
  * Сборка:  nvcc -O2 -ccbin g++-13 -o gpu_cuda gpu_cuda.cu
- * Запуск:  ./gpu_cuda n steps
+ * Запуск:  ./gpu_cuda n steps [width]     (width — ширина решётки, как в cpu_omp)
  *          пример: ./gpu_cuda 20 10   (ответ mz должен совпасть с cpu_omp)
  * Вывод:   одна строка CSV: n,steps,kernel_s,total_s,mz
  * Память:  2^n * 16 байт. RTX 3050 (4 ГБ) выдержит максимум n = 27.
@@ -36,14 +36,14 @@ typedef double2 amp_t;
     fprintf(stderr, "CUDA error: %s (line %d)\n", cudaGetErrorString(e), __LINE__); exit(1); } } while (0)
 
 /* Шаг ZZ: один поток GPU = одна амплитуда, умножаем на фазу exp(i*J*dt*e) */
-__global__ void apply_zz(amp_t *psi, int n, long dim) {
+__global__ void apply_zz(amp_t *psi, int n, long dim, int W) {
     long idx = blockIdx.x * (long)blockDim.x + threadIdx.x;
     if (idx >= dim) return;
     int e = 0;
-    for (int i = 0; i < n - 1; i++) {
+    for (int i = 0; i < n; i++) {               /* W = n: цепочка; W < n: решётка W x (n/W) */
         int si = ((idx >> i) & 1) ? -1 : 1;
-        int sj = ((idx >> (i + 1)) & 1) ? -1 : 1;
-        e += si * sj;
+        if (i % W != W - 1 && i + 1 < n) e += si * (((idx >> (i + 1)) & 1) ? -1 : 1);
+        if (i + W < n)                   e += si * (((idx >> (i + W)) & 1) ? -1 : 1);
     }
     double th = J * DT * e, c = cos(th), s = sin(th);
     amp_t a = psi[idx];
@@ -77,6 +77,8 @@ static double magnetization(const amp_t *psi, int n, long dim) {
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s n steps\n", argv[0]); return 1; }
     int n = atoi(argv[1]), steps = atoi(argv[2]);
+    int W = (argc > 3) ? atoi(argv[3]) : n;         /* необязательная ширина решётки */
+    if (W < 1 || W > n) W = n;
     long dim = 1L << n, half = dim / 2;
     size_t bytes = dim * sizeof(amp_t);
 
@@ -95,7 +97,7 @@ int main(int argc, char **argv) {
        Запускаем каждое ядро один раз до замера. Результат прогрева не важен:
        перед замером вектор заново копируется с CPU. */
     CHECK(cudaMemcpy(d_psi, h_psi, bytes, cudaMemcpyHostToDevice));
-    apply_zz<<<grid_zz, BLOCK>>>(d_psi, n, dim);
+    apply_zz<<<grid_zz, BLOCK>>>(d_psi, n, dim, W);
     apply_x<<<grid_x, BLOCK>>>(d_psi, 0, half, c, s);
     CHECK(cudaDeviceSynchronize());
 
@@ -107,7 +109,7 @@ int main(int argc, char **argv) {
     CHECK(cudaMemcpy(d_psi, h_psi, bytes, cudaMemcpyHostToDevice));   /* CPU -> GPU */
     cudaEventRecord(k_start);
     for (int t = 0; t < steps; t++) {
-        apply_zz<<<grid_zz, BLOCK>>>(d_psi, n, dim);
+        apply_zz<<<grid_zz, BLOCK>>>(d_psi, n, dim, W);
         for (int q = 0; q < n; q++) apply_x<<<grid_x, BLOCK>>>(d_psi, q, half, c, s);
     }
     cudaEventRecord(k_end);

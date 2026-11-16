@@ -9,7 +9,7 @@ bench_gpu.py — серия замеров для задачи 1 (GPU, CUDA).
 Запуск (из папки tasks/spins):
     nvcc -O2 -ccbin g++-13 -o gpu_cuda gpu_cuda.cu
     python3 bench_gpu.py            # полный замер (~2-3 минуты)
-    python3 bench_gpu.py --quick    # быстрая проверка
+    python3 bench_gpu.py --quick    # быстрая проверка (пишет в *_quick.csv, полные результаты не трогает)
 
 Перед замером: nvidia-smi должен показывать ~0% загрузки GPU.
 """
@@ -20,7 +20,7 @@ import sys
 
 QUICK = "--quick" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "..", "results", "spins_gpu.csv")
+OUT = os.path.join(HERE, "..", "..", "results", "spins_gpu_quick.csv" if QUICK else "spins_gpu.csv")
 
 # n = 27 — предел для 4 ГБ видеопамяти (2^27 * 16 байт = 2 ГБ)
 N_VALUES = [10, 14, 18] if QUICK else [10, 12, 14, 16, 18, 20, 22, 24, 26, 27]

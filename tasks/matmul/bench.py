@@ -2,7 +2,7 @@
 bench.py — замеры для задачи 2 (умножение матриц), CPU и GPU.
 
 Запуск (из tasks/matmul):
-    gcc -O2 -fopenmp -o mm_cpu cpu_omp.c
+    gcc -O3 -march=native -fopenmp -o mm_cpu cpu_omp.c
     nvcc -O2 -ccbin g++-13 -o mm_gpu gpu_cuda.cu
     python3 bench.py            # ~5-8 минут
     python3 bench.py --quick    # ~1 минута
@@ -27,7 +27,7 @@ def run(cmd):
 
 
 def bench_cpu():
-    path = os.path.join(RES, "matmul_cpu.csv")
+    path = os.path.join(RES, ("matmul_cpu_quick.csv" if QUICK else "matmul_cpu.csv"))
     with open(path, "w") as f:
         f.write("n,threads,repeats,time_median_s,gflops,checksum\n")
         for n in SIZES:
@@ -54,7 +54,7 @@ def bench_gpu():
     if not os.path.exists(exe):
         print("mm_gpu not built, skipping GPU")
         return
-    path = os.path.join(RES, "matmul_gpu.csv")
+    path = os.path.join(RES, ("matmul_gpu_quick.csv" if QUICK else "matmul_gpu.csv"))
     with open(path, "w") as f:
         f.write("n,repeats,kernel_median_s,total_median_s,overhead_s,gflops_kernel,checksum\n")
         for n in SIZES:

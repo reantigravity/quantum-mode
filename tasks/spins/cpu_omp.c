@@ -17,8 +17,9 @@
  *   На каждом шаге мы обновляем все 2^n амплитуд. Обновления
  *   независимы друг от друга, поэтому цикл делится между потоками.
  *
- * Сборка:  gcc -O2 -fopenmp -o cpu_omp cpu_omp.c -lm
- * Запуск:  ./cpu_omp n steps threads
+ * Сборка:  gcc -O3 -march=native -fopenmp -o cpu_omp cpu_omp.c -lm
+ * Запуск:  ./cpu_omp n steps threads [width]
+ *          width — ширина решётки (необязательно): ./cpu_omp 20 10 8 4 = решётка 4x5
  *          пример: ./cpu_omp 20 50 8
  * Вывод:   одна строка CSV: n,threads,steps,time_s,mz
  */
@@ -35,6 +36,12 @@ static const double J  = 1.0;   /* сила взаимодействия сос�
 static const double H  = 1.0;   /* поперечное поле */
 static const double DT = 0.05;  /* шаг по времени */
 
+/* Ширина решётки. W = n — цепочка (по умолчанию). W < n — решётка W x (n/W):
+ * спин i стоит в столбце i % W, соседи — справа и снизу. Двумерная решётка —
+ * трудный случай для классики: одномерную цепочку умеют считать и без 2^n
+ * (тензорные сети), двумерную — гораздо хуже. */
+static int W;
+
 /*
  * Шаг 1 из Троттера: взаимодействие ZZ.
  * В базисе |0>,|1> оператор Z_i Z_{i+1} диагональный, поэтому каждая
@@ -45,10 +52,12 @@ static void apply_zz(amp_t *psi, int n) {
     #pragma omp parallel for schedule(static)
     for (long idx = 0; idx < dim; idx++) {
         int e = 0;                              /* сумма s_i * s_{i+1}, s = ±1 */
-        for (int i = 0; i < n - 1; i++) {
+        for (int i = 0; i < n; i++) {
             int si = ((idx >> i) & 1) ? -1 : 1;
-            int sj = ((idx >> (i + 1)) & 1) ? -1 : 1;
-            e += si * sj;
+            if (i % W != W - 1 && i + 1 < n)        /* сосед справа */
+                e += si * (((idx >> (i + 1)) & 1) ? -1 : 1);
+            if (i + W < n)                          /* сосед снизу (только решётка) */
+                e += si * (((idx >> (i + W)) & 1) ? -1 : 1);
         }
         psi[idx] *= cexp(I * J * DT * e);      /* exp(-i * (-J e) * dt) */
     }
@@ -94,6 +103,8 @@ int main(int argc, char **argv) {
     }
     int n = atoi(argv[1]), steps = atoi(argv[2]), threads = atoi(argv[3]);
     omp_set_num_threads(threads);
+    W = (argc > 4) ? atoi(argv[4]) : n;             /* необязательная ширина решётки */
+    if (W < 1 || W > n) W = n;
 
     long dim = 1L << n;
     amp_t *psi = malloc(dim * sizeof(amp_t));

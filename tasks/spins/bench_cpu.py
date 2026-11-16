@@ -5,9 +5,9 @@ bench_cpu.py — серия замеров для задачи 1 (CPU, OpenMP).
 несколько раз и записывает медиану времени в results/spins_cpu.csv.
 
 Запуск (из папки tasks/spins):
-    gcc -O2 -fopenmp -o cpu_omp cpu_omp.c -lm
+    gcc -O3 -march=native -fopenmp -o cpu_omp cpu_omp.c -lm
     python3 bench_cpu.py            # полный замер (~10-15 минут)
-    python3 bench_cpu.py --quick    # быстрая проверка (~1 минута)
+    python3 bench_cpu.py --quick    # быстрая проверка (пишет в *_quick.csv, полные результаты не трогает) (~1 минута)
 
 Перед замером закройте тяжёлые программы, и пусть ноутбук будет на зарядке.
 """
@@ -19,7 +19,7 @@ import sys
 
 QUICK = "--quick" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "..", "results", "spins_cpu.csv")
+OUT = os.path.join(HERE, "..", "..", "results", "spins_cpu_quick.csv" if QUICK else "spins_cpu.csv")
 
 N_VALUES = [10, 14, 18] if QUICK else [10, 12, 14, 16, 18, 20, 22, 24, 26]
 THREADS = [1, 2, 4, 8, 16]
