@@ -61,11 +61,15 @@ def _measured_anneal():
     rows = M.read_csv("qubo_anneal.csv")
     if not rows:
         return None
-    vals = [float(r["time_s"]) / (int(r["n"]) * int(r["restarts"])) for r in rows
-            if int(r["threads"]) == max(int(x["threads"]) for x in rows)]
-    return statistics.median(vals)
+    best = {}                                              # лучшее число потоков для каждого n
+    for r in rows:
+        n, t = int(r["n"]), float(r["time_s"])
+        best[n] = min(best.get(n, INF), t)
+    # время на одну задачу отжига / (n * бюджет restarts) — в тех же единицах, что ANNEAL_S
+    return statistics.median(t / (n * ANNEAL_RESTARTS) for n, t in best.items())
 
 
+ANNEAL_RESTARTS = 64
 CPU_GFLOPS = _measured_gflops("matmul_cpu.csv", "time_median_s")
 GPU_GFLOPS = _measured_gflops("matmul_gpu.csv", "total_median_s")
 ANNEAL_S = _measured_anneal()
@@ -80,7 +84,6 @@ SOURCES = {
 CPU_GFLOPS = CPU_GFLOPS or 20.0
 GPU_GFLOPS = GPU_GFLOPS or 100.0
 ANNEAL_S = ANNEAL_S or 5e-5
-ANNEAL_RESTARTS = 64
 
 
 def circuit(task):
