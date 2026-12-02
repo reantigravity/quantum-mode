@@ -11,3 +11,4 @@ mm_gpu
 anneal
 results/run_all.log
 results/*_quick.csv
+results/qi_raw/

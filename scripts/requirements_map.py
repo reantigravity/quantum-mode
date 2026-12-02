@@ -15,6 +15,10 @@ requirements_map.py — главный график проекта: КАРТА �
 QPU считается полезным, пока укладывается в лимит времени T_MAX.
 
 Классическое время — из наших замеров (results/spins_cpu.csv, spins_gpu.csv).
+ВАЖНО: классика здесь — перебор 2^n (вектор состояния). Для одномерной цепочки
+на коротком времени метод MPS (tasks/spins/mps_tebd.py) решает задачу за доли
+секунды при любом n, и там QPU не выигрывает вообще. Карта осмысленна для
+случаев, где MPS не работает: длинная эволюция и двумерная решётка.
 Остальные параметры QPU (время гейта, измерения) — как в сценарии "local".
 
 Запуск (из корня):  python3 scripts/requirements_map.py
@@ -77,7 +81,7 @@ def main():
     plt.ylim(1e-3, 2e5)
     plt.xlabel("two-qubit gate error e2")
     plt.ylabel("overhead per job: latency + queue, s")
-    plt.title("QPU requirements map, task 1: below a line the QPU wins")
+    plt.title("QPU requirements map, task 1 vs state-vector (brute-force) baseline:\nbelow a line the QPU wins", fontsize=10)
     plt.grid(True, which="both", alpha=0.3)
     plt.legend(fontsize=8, loc="lower left")
     plt.tight_layout()

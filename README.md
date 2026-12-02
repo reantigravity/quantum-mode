@@ -30,6 +30,7 @@ the QPU is a model whose parameters are assumptions until we measure them on har
 | Task 1 — GPU CUDA simulator, validated (same ⟨Z⟩ as CPU) | code validated; full benchmark not run yet |
 | Task 1 — quantum circuit, `tasks/spins/qpu_qiskit.py` | written; gate logic checked against CPU; not yet run in Qiskit or on a QPU |
 | Task 2 — matmul CPU + GPU, `tasks/matmul/` | written; CPU checked against NumPy; GPU not compiled yet |
+| Task 1 — MPS/TEBD strong classical baseline, `tasks/spins/mps_tebd.py` | written; matches the state-vector code on small n |
 | Task 3 — annealing (CPU) + QAOA, `tasks/qubo/` | written and tested (QAOA maths checked against explicit gate matrices) |
 | QPU time/cost model, `qpu_model/model.py` | CPU part fitted to our data (10–25% error); **QPU parameters are assumptions** |
 | Requirements map, `scripts/requirements_map.py` | runs on measured CPU data; GPU and a measured QPU point still missing |
@@ -64,10 +65,13 @@ thread overhead dominates (Amdahl). Both effects are the same kind of overhead w
 later measure for the QPU (queue, latency).
 
 ## Limitations (read before trusting any number)
-- **State-vector simulation is a brute-force classical baseline.** For a 1D chain at short
-  times, tensor-network methods (MPS) simulate hundreds of spins cheaply, and the transverse-field
-  Ising chain is integrable. So "the classical wall at 2^n" holds for *our method*, not for the
-  best classical method. The 2D lattice option (`width` argument) is the harder case.
+- **State-vector simulation is a brute-force classical baseline.** `tasks/spins/mps_tebd.py`
+  (tensor networks, MPS/TEBD) reproduces our CPU result to 6 digits (n = 20, 26) with bond
+  dimension 7 and handles n = 1000 for the same 10 steps. So for the 1D chain at short times
+  the QPU cannot win at any size, and the map above (drawn against the 2^n baseline) overstates
+  its chances. MPS stops working when entanglement grows: at 200 steps (t = 10/J) bond dimension
+  64 is not enough (truncation error 2.5e-2, wrong ⟨Z⟩). The regimes worth studying are therefore
+  long evolution and the 2D lattice (`width` argument) — where the QPU circuit is also much deeper.
 - **Short evolution.** 10 Trotter steps of 0.05 is t = 0.5/J; interesting dynamics need 10× more
   steps, which multiplies QPU gate count and noise by 10.
 - **QPU noise model is crude:** shots scale as 1/(ε²F²) with F = (1−e2)^(two-qubit gates). No

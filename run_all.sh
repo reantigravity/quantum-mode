@@ -62,6 +62,19 @@ if command -v nvcc >/dev/null; then
     else fail "spins GPU build"; fi
 else skip "spins GPU (nvcc not found)"; fi
 
+# ------------------------------------------------------------------ Task 1, MPS baseline
+step "Task 1 (spins) — strong classical baseline: MPS / TEBD"
+cd "$ROOT/tasks/spins"
+if has_py numpy; then
+    out=$($PY mps_tebd.py 20 10); echo "$out   (expect mz 0.648535, same as cpu_omp)"
+    case "$out" in *0.648535) ok "spins MPS == CPU";; *) fail "spins MPS == CPU";; esac
+    if [ -z "$QUICK" ]; then
+        $PY mps_tebd.py sweep && ok "spins MPS sweep" || fail "spins MPS sweep"
+    else
+        $PY mps_tebd.py 1000 10 && ok "spins MPS n=1000" || fail "spins MPS n=1000"
+    fi
+else skip "spins MPS (numpy not installed)"; fi
+
 # ------------------------------------------------------------------ Task 2
 step "Task 2 (matmul) — CPU + GPU"
 cd "$ROOT/tasks/matmul"
