@@ -41,6 +41,13 @@ T_MAX = 24 * 3600.0          # если классика не может воо�
 EPS = M.DEFAULT_EPS
 STEPS = 10
 SIZES = [20, 24, 28, 32, 40]
+# Опубликованные ошибки двухкубитного гейта лучших машин (не наши замеры):
+PUBLISHED = [
+    ("Quantinuum Helios", 1 - 0.99921),       # 99.921% 2Q fidelity, 98 qubits
+    ("IBM Heron r3", 2.15e-3),            # error per layered gate, 100 qubits
+    ("IQM Garnet", 1 - 0.994),                 # 99.4% 2Q fidelity, 20 qubits
+    ("IQM Emerald", 1 - 0.9886),               # 98.86% 2Q fidelity, 54 qubits
+]
 
 
 def classical_best(n, fits):
@@ -72,6 +79,14 @@ def main():
         row = [max_overhead(n, e, fits) for e in (1e-4, 1e-3, 3e-3, 1e-2)]
         print("%4d %12.3g " % (n, classical_best(n, fits)) +
               " ".join("%-10s" % ("%.3g" % v if v > 0 else "never") for v in row))
+    # ОПУБЛИКОВАННЫЕ машины: только ошибка гейта известна (задержка очереди — нет),
+    # поэтому рисуем вертикальной линией. Источники — в README, раздел "Best published QPUs".
+    for i, (label, e) in enumerate(PUBLISHED):
+        plt.axvline(e, color="seagreen", ls="--", lw=1, alpha=0.8)
+        last = i == len(PUBLISHED) - 1                # подпись последней — слева от линии
+        plt.text(e / 1.05 if last else e * 1.05, 3e2, label, rotation=90, fontsize=7, color="seagreen",
+                 va="bottom", ha="right" if last else "left")
+
     # измеренные точки: настоящий QPU (scripts/analyze_qi.py -> results/qi_fit.json)
     fit_path = os.path.join(ROOT, "results", "qi_fit.json")
     if os.path.exists(fit_path):
@@ -92,6 +107,8 @@ def main():
             print("measured: %s qubits %s  e = %.2f%%  overhead median %.0f s" % (
                 fit["backend"], fit["layout"], 100 * e, over))
     for name, sc in M.SCENARIOS.items():
+        if name == "cloud":
+            continue                                  # облако теперь измерено (красные точки)
         plt.scatter([sc["e2"]], [max(sc["latency_s"] + sc["queue_s"], 1e-3)], marker="x", color="k", zorder=5)
         plt.annotate(name + " (assumed)", (sc["e2"], max(sc["latency_s"] + sc["queue_s"], 1e-3)),
                      textcoords="offset points", xytext=(6, 4), fontsize=8)
@@ -100,7 +117,7 @@ def main():
     plt.ylim(1e-3, 2e5)
     plt.xlabel("two-qubit gate error e2")
     plt.ylabel("overhead per job: latency + queue, s")
-    plt.title("QPU requirements map, task 1 vs state-vector (brute-force) baseline:\nbelow a line the QPU wins", fontsize=10)
+    plt.title("QPU requirements map, task 1 vs our measured CPU/GPU (state vector):\nbelow a solid line the QPU wins; red = measured by us, green = published", fontsize=10)
     plt.grid(True, which="both", alpha=0.3)
     plt.legend(fontsize=8, loc="lower left")
     plt.tight_layout()

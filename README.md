@@ -64,13 +64,36 @@ on two fixed sets of physical qubits. Fit r = R·(1−e)^N over N two-qubit (CZ)
 ## QPU requirements map
 ![requirements map](figures/requirements_map.png)
 
-Below a line the QPU beats the best classical device (CPU or GPU, measured) for that problem size,
-at the same target accuracy (ε = 0.01). Red points are **measured** on Tuna-17 (error bars:
-fit uncertainty and the full range of job times); crosses are assumed scenarios.
-Reading: today's measured QPU (e ≈ 1–3% per gate, ~2 min per job) is **to the right of every
-line** — it does not win at any size. It would need roughly ≤ 3·10⁻³ per gate (≈ 4–10× better)
-to win for n ≳ 30, and ≤ 10⁻³ plus overhead ≲ 100 s for n = 28. Against the stronger MPS
-baseline the 1D chain gives the QPU no window at all (see Limitations).
+Below a solid line the QPU beats our best measured classical device (CPU or GPU) for that problem
+size, at the same target accuracy (ε = 0.01). **Red** = measured by us on Tuna-17 (error bars: fit
+uncertainty and the full range of job times). **Green dashed** = gate errors published by vendors
+(their queue/latency is unknown to us, so they are drawn as vertical lines).
+
+## Best published QPUs vs the QPU we could access
+
+Classical simulation can no longer keep up with the best real QPUs on specific tasks. Google reports
+that its Quantum Echoes algorithm on the 105-qubit Willow chip ran 13,000× faster than the best
+classical algorithm on one of the world's fastest supercomputers (Nature, Oct 2025). Quantinuum and
+Sandia report in Nature that the 98-qubit Helios operates beyond the capabilities of classical
+simulation. The free QPU available to us is far from this level. Our model places each machine:
+
+| Machine | Qubits | 2-qubit gate error | Source | In our model (task 1) |
+|---|---|---|---|---|
+| Quantinuum Helios | 98, all-to-all | 0.079% | [Quantinuum](https://quantinuum.com/blog/introducing-helios-the-most-accurate-quantum-computer-in-the-world), [Nature paper / Sandia](https://newsreleases.sandia.gov/?p=116786) | **wins** from n = 28 (if job overhead < ~95 s) and for n ≥ 30 |
+| IBM Heron r3 (ibm_boston) | 156 | 0.215% (error per layered gate, 100 qubits) | [IBM](https://quantum.cloud.ibm.com/announcements/en/product-updates/2026-01-05-nighthawk) | **wins** from n = 28 (if overhead < ~50 s) and for n ≥ 30 |
+| IQM Garnet | 20 | 0.6% | [Scaleway](https://www.scaleway.com/en/docs/quantum-computing/additional-content/iqm-qpus/) | wins only for n ≥ 30, where our laptop runs out of memory — but Garnet has only 20 qubits |
+| IQM Emerald | 54 | 1.14% | [Scaleway](https://www.scaleway.com/en/docs/quantum-computing/additional-content/iqm-qpus/) | never |
+| **Tuna-17 (measured by us)** | 17 | **1.2–2.8%** (effective, per CZ) | this repo, `results/qi_fit.json` | never |
+
+**Answer to our question:** a QPU pays off once its two-qubit gate error is below roughly 0.3%.
+The best machines (Helios, Heron r3) are already past this boundary; the QPU freely available to us
+is 4–10× short of it.
+
+Caveats: (1) vendor numbers are their own published benchmarks, not our measurements; (2) "wins for
+n ≥ 30" means *our laptop* cannot run the state vector at all — a supercomputer can simulate ~45 qubits
+([Häner & Steiger, SC17](https://arxiv.org/pdf/1704.01127)); (3) for the 1D chain at short times
+MPS is a much stronger classical method (see Limitations), so the QPU window is real only for harder
+cases such as long evolution or 2D lattices.
 
 ## Task 1 results so far (laptop: i7-11800H 8C/16T, RTX 3050 4 GB)
 
@@ -79,13 +102,14 @@ baseline the 1D chain gives the QPU no window at all (see Limitations).
 
 ![time vs n](figures/spins_time_vs_n.png)
 
-Simulation time grows ≈4.4× for every 2 extra spins. n = 26 already takes 24–55 s
-and 1 GB of memory; n ≈ 40 would need 16 TB. This is the classical baseline the QPU competes with.
+Simulation time grows ≈4.5× for every 2 extra spins. n = 26 takes 25 s on 16 threads (65 s on one)
+and 1 GB of memory; n ≈ 40 would need 16 TB. The GPU is 5.4× faster than the best CPU run at n = 26
+(4.7 s including copies). This is the classical baseline the QPU competes with.
 
 ![speedup](figures/spins_cpu_speedup.png)
 
 OpenMP speedup is limited by **memory bandwidth**, not by core count: for n = 26 (1 GB state)
-16 threads give only 2.3×. For tiny problems (n = 10–14) 16 threads are *slower* than 1 —
+16 threads give only 2.6×. For tiny problems (n = 10–12) more than 4 threads makes it slower —
 thread overhead dominates (Amdahl). Both effects are the same kind of overhead we will
 later measure for the QPU (queue, latency).
 
