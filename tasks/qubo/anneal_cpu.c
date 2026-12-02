@@ -22,8 +22,11 @@
  *   собираем в критической секции.
  *
  * Сборка:  gcc -O3 -march=native -fopenmp -o anneal anneal_cpu.c -lm
- * Запуск:  ./anneal n restarts threads [seed]
- * Вывод:   n,restarts,threads,time_s,best_imbalance,lower_bound,restarts_used
+ * Запуск:  ./anneal n restarts threads [seed] [bits] [target]
+ *          bits = 0 (по умолчанию): длительности 1..100, лёгкий случай;
+ *          bits = n: длительности до 2^n, трудный случай (см. make_weights).
+ *          target — известный оптимум: программа посчитает, сколько запусков его нашли.
+ * Вывод:   n,restarts,threads,time_s,best_imbalance,lower_bound,restarts_used,bits,hits
  *          time_s — время ДО НАХОЖДЕНИЯ оптимума (или до конца бюджета restarts).
  *          lower_bound = 0 или 1 (если сумма нечётная, идеально поровну нельзя).
  */
@@ -48,13 +51,19 @@ static inline unsigned long long splitmix(unsigned long long x) {
 }
 
 /* Длительности задач: одинаковые во всех версиях (CPU и QAOA) при одном seed */
-void make_weights(int n, unsigned long long seed, long *w) {
+/* bits = 0: длительности 1..100 (лёгкий случай: почти всегда есть идеальное разбиение).
+   bits > 0: длительности 1..2^bits. При bits примерно равном n задача становится
+   ТРУДНОЙ (фазовый переход в задаче разбиения): идеального разбиения обычно нет,
+   а найти лучшее среди 2^n вариантов тяжело. Именно этот случай сравниваем с QAOA. */
+void make_weights(int n, unsigned long long seed, int bits, long *w) {
     unsigned long long s = seed * 2654435761ULL + 1;
-    for (int i = 0; i < n; i++) w[i] = 1 + (long)(next_rand(&s) % 100);
+    unsigned long long range = bits > 0 ? (1ULL << bits) : 100ULL;
+    for (int i = 0; i < n; i++) w[i] = 1 + (long)(next_rand(&s) % range);
 }
 
 /* Один запуск отжига; возвращает лучший найденный дисбаланс |S| */
 static long anneal_once(int n, const long *w, unsigned long long seed, int sweeps, long lb) {
+    /* lb: остановиться, как только найден дисбаланс <= lb (оптимум известен) */
     int *s = malloc(n * sizeof(int));
     unsigned long long rng = splitmix(seed);            /* соседние seed → независимые потоки */
     long S = 0, wmax = 0;
@@ -83,18 +92,25 @@ static long anneal_once(int n, const long *w, unsigned long long seed, int sweep
 }
 
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "usage: %s n restarts threads [seed]\n", argv[0]); return 1; }
+    if (argc < 4) { fprintf(stderr, "usage: %s n restarts threads [seed] [bits]\n", argv[0]); return 1; }
     int n = atoi(argv[1]), restarts = atoi(argv[2]), threads = atoi(argv[3]);
     unsigned long long seed = argc > 4 ? strtoull(argv[4], NULL, 10) : 1;
+    int bits = argc > 5 ? atoi(argv[5]) : 0;
+    /* target (необязательно): известный оптимум. Тогда каждый запуск останавливается,
+       как только его достиг, а программа считает, сколько запусков из restarts его
+       нашли (hits) — это вероятность успеха одного запуска. Без target: hits = -1. */
+    long target = argc > 6 ? atol(argv[6]) : -1;
+    if (bits < 0 || bits > 40) { fprintf(stderr, "bits must be 0..40\n"); return 1; }
     omp_set_num_threads(threads);
 
     long *w = malloc(n * sizeof(long)), total = 0;
-    make_weights(n, seed, w);
+    make_weights(n, seed, bits, w);
     for (int i = 0; i < n; i++) total += w[i];
     int sweeps = 2000;
 
     long best = total, lb = total % 2;      /* сумма нечётная → лучше 1 не бывает */
-    int done = 0, used = 0;                 /* done: оптимум найден, остальные запуски не нужны */
+    long stop_at = target >= 0 ? target : lb;
+    int done = 0, used = 0, hits = 0;       /* done: оптимум найден, остальные запуски не нужны */
     double t0 = omp_get_wtime();
     #pragma omp parallel for schedule(dynamic)
     for (int r = 0; r < restarts; r++) {
@@ -102,17 +118,19 @@ int main(int argc, char **argv) {
         #pragma omp atomic read
         stop = done;
         if (stop) continue;                 /* время до решения, а не время на весь бюджет */
-        long b = anneal_once(n, w, seed * 1000003ULL + r + 1, sweeps, lb);
+        long b = anneal_once(n, w, seed * 1000003ULL + r + 1, sweeps, stop_at);
         #pragma omp critical
         {
             used++;
             if (b < best) best = b;
-            if (best <= lb) done = 1;
+            if (target >= 0) hits += (b <= target);   /* считаем все запуски, не останавливаемся */
+            else if (best <= lb) done = 1;
         }
     }
     double elapsed = omp_get_wtime() - t0;
 
-    printf("%d,%d,%d,%.6f,%ld,%ld,%d\n", n, restarts, threads, elapsed, best, lb, used);
+    printf("%d,%d,%d,%.6f,%ld,%ld,%d,%d,%d\n", n, restarts, threads, elapsed, best, lb, used, bits,
+           target >= 0 ? hits : -1);
     free(w);
     return 0;
 }

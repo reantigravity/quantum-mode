@@ -97,13 +97,16 @@ step "Task 3 (QUBO) — simulated annealing on CPU"
 cd "$ROOT/tasks/qubo"
 if gcc $CFLAGS -o anneal anneal_cpu.c -lm; then
     csv="$ROOT/results/qubo_anneal.csv"
-    echo "n,restarts,threads,time_s,best_imbalance,lower_bound,restarts_used" > "$csv"
+    echo "n,restarts,threads,time_s,best_imbalance,lower_bound,restarts_used,bits,hits" > "$csv"
     for n in 8 12 20 50 200 1000; do
         for t in 1 4 16; do
             ./anneal $n 64 $t | tee -a "$csv"
         done
     done
     ok "QUBO annealing"
+    if has_py numpy; then
+        $PY bench_hard.py $QUICK && ok "QUBO hard instances (annealing)" || fail "QUBO hard instances (annealing)"
+    else skip "QUBO hard instances (numpy not installed)"; fi
 else fail "QUBO annealing build"; fi
 
 # ------------------------------------------------------------------ Task 3, QAOA
@@ -116,6 +119,7 @@ if has_py numpy && has_py scipy; then
         $PY qaoa_qiskit.py 8 2 && ok "QAOA quick run" || fail "QAOA quick run"
     else
         $PY qaoa_qiskit.py sweep && ok "QAOA sweep" || fail "QAOA sweep"
+        $PY qaoa_qiskit.py hard && ok "QAOA hard instances" || fail "QAOA hard instances"
     fi
 else skip "QAOA (numpy/scipy not installed)"; fi
 

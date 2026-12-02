@@ -31,7 +31,7 @@ the QPU is a model whose parameters are assumptions until we measure them on har
 | Task 1 — quantum circuit, `tasks/spins/qpu_qiskit.py` | written; gate logic checked against CPU; not yet run in Qiskit or on a QPU |
 | Task 2 — matmul CPU + GPU, `tasks/matmul/` | written; CPU checked against NumPy; GPU not compiled yet |
 | Task 1 — MPS/TEBD strong classical baseline, `tasks/spins/mps_tebd.py` | written; matches the state-vector code on small n |
-| Task 3 — annealing (CPU) + QAOA, `tasks/qubo/` | written and tested (QAOA maths checked against explicit gate matrices) |
+| Task 3 — annealing (CPU) + QAOA, `tasks/qubo/` | measured on easy weights (1..100: trivially solved); **hard weights (up to 2^n) added** — `bench_hard.py` and `qaoa_qiskit.py hard` |
 | QPU time/cost model, `qpu_model/model.py` | CPU part fitted to our data (10–25% error); **QPU parameters are assumptions** |
 | Requirements map, `scripts/requirements_map.py` | runs on measured CPU data; GPU and a measured QPU point still missing |
 | Scheduler simulation, `scheduler/simulate.py` | runs end-to-end; numbers are a **method demo, not a result** |

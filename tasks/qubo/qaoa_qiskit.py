@@ -35,6 +35,7 @@ shot — против p_random (случайное угадывание). Отн
 Запуск:
     python3 qaoa_qiskit.py 8 2          # n=8 задач, до p=2 слоёв
     python3 qaoa_qiskit.py sweep        # n=4..12, p=1..3 -> results/qubo_qaoa.csv
+    python3 qaoa_qiskit.py hard         # то же на ТРУДНЫХ весах (до 2^n) -> results/qubo_qaoa_hard.csv
     python3 qaoa_qiskit.py check        # сверка numpy с Qiskit (нужен qiskit)
 Нужны numpy и scipy; qiskit и qiskit-aer — для check и для сэмплирования на Aer.
 """
@@ -52,15 +53,17 @@ OUT = os.path.join(HERE, "..", "..", "results", "qubo_qaoa.csv")
 MASK = (1 << 64) - 1
 
 
-def make_weights(n, seed=1):
-    """Те же длительности, что make_weights() в anneal_cpu.c (xorshift64)."""
+def make_weights(n, seed=1, bits=0):
+    """Те же длительности, что make_weights() в anneal_cpu.c (xorshift64).
+    bits = 0: 1..100 (лёгкий случай); bits > 0: 1..2^bits (bits ~ n — трудный случай)."""
+    rng_size = (1 << bits) if bits > 0 else 100
     s = (seed * 2654435761 + 1) & MASK
     w = []
     for _ in range(n):
         s ^= (s << 13) & MASK
         s ^= s >> 7
         s ^= (s << 17) & MASK
-        w.append(1 + s % 100)
+        w.append(1 + s % rng_size)
     return w
 
 
@@ -157,8 +160,8 @@ def sample(w, x, p, shots, seed=1):
         return dict(zip(idx.tolist(), cnt.tolist())), "numpy"
 
 
-def run_qaoa(n, p_max, shots=1000, seed=1):
-    w = make_weights(n, seed)
+def run_qaoa(n, p_max, shots=1000, seed=1, bits=0):
+    w = make_weights(n, seed, bits)
     t0 = time.perf_counter()
     table, results = optimize(w, p_max, seed)
     opt_time = time.perf_counter() - t0
@@ -171,7 +174,7 @@ def run_qaoa(n, p_max, shots=1000, seed=1):
         p_opt = float(probs[table == optimum].sum())  # точная вероятность оптимума за 1 shot
         counts, backend = sample(w, r["x"], p, shots, seed)
         found = min(table[i] for i in counts)
-        rows.append(dict(n=n, p=p, shots=shots, optimum=int(optimum), best_in_shots=int(found),
+        rows.append(dict(n=n, bits=bits, p=p, shots=shots, optimum=int(optimum), best_in_shots=int(found),
                          p_optimal=round(p_opt, 5), p_random=round(p_random, 5),
                          gain_vs_random=round(p_opt / p_random, 2),
                          mean_cost=round(r["cost"], 2), circuit_evals=r["evals"],
@@ -198,19 +201,21 @@ def main():
     if sys.argv[1] == "check":
         check()
         return
-    if sys.argv[1] == "sweep":
-        os.makedirs(os.path.dirname(OUT), exist_ok=True)
-        with open(OUT, "w", newline="") as f:
+    if sys.argv[1] in ("sweep", "hard"):
+        hard = sys.argv[1] == "hard"            # hard: веса до 2^n (трудный случай)
+        out = OUT.replace(".csv", "_hard.csv") if hard else OUT
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", newline="") as f:
             wr = None
             for n in range(4, 13, 2):
-                for r in run_qaoa(n, 3):
+                for r in run_qaoa(n, 3, bits=n if hard else 0):
                     if wr is None:
                         wr = csv.DictWriter(f, fieldnames=list(r))
                         wr.writeheader()
                     wr.writerow(r)
                     f.flush()
                     print(",".join(str(v) for v in r.values()), flush=True)
-        print("saved to", os.path.normpath(OUT))
+        print("saved to", os.path.normpath(out))
         return
     n, p = int(sys.argv[1]), int(sys.argv[2])
     print("weights:", make_weights(n))
