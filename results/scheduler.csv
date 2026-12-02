@@ -1,0 +1,18 @@
+# sources: spins cpu=measured; spins gpu=measured; matmul cpu=measured; matmul gpu=measured; qubo cpu=measured; qpu=ASSUMED (all scenarios)
+system,policy,turnaround_mean_s,turnaround_std_s,failed_mean,qpu_share,cost_mean_usd,common_tasks
+A: CPU+GPU,cpu_only,171.625,77.813,19.4,0.000,0.15,275
+A: CPU+GPU,gpu_first,42.190,18.687,19.4,0.000,0.15,275
+A: CPU+GPU,smart,42.180,18.695,19.4,0.000,0.15,275
+A: CPU+GPU,oracle,42.180,18.695,19.4,0.000,0.15,275
+B: +QPU-cloud,qpu_first,7079035.059,706213.779,0.0,0.406,62419890.68,275
+B: +QPU-cloud,smart,42.180,18.695,0.0,0.065,32016156.96,275
+B: +QPU-cloud,smart_cost,42.180,18.695,0.0,0.065,32016156.96,275
+B: +QPU-cloud,oracle,42.180,18.695,0.0,0.065,32016156.96,275
+B: +QPU-local,qpu_first,7066092.705,703516.250,0.0,0.406,2008054.50,275
+B: +QPU-local,smart,42.180,18.695,0.0,0.065,1015623.66,275
+B: +QPU-local,smart_cost,42.180,18.695,0.0,0.065,1015623.66,275
+B: +QPU-local,oracle,42.180,18.695,0.0,0.065,1015623.66,275
+B: +QPU-future,qpu_first,10954.878,2198.437,0.0,0.541,2480.33,275
+B: +QPU-future,smart,0.162,0.017,0.0,0.150,0.99,275
+B: +QPU-future,smart_cost,0.162,0.017,0.0,0.150,0.99,275
+B: +QPU-future,oracle,0.162,0.017,0.0,0.152,1.00,275
