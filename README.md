@@ -22,30 +22,55 @@ the QPU is a model whose parameters are assumptions until we measure them on har
 | 2 | Matrix multiplication | data must be loaded into the QPU | GPU |
 | 3 | Task scheduling as QUBO (simulated annealing vs QAOA) | contested; itself a P&D problem | open question |
 
-## Progress (as of 16 Nov 2026)
+## Progress (as of 2 Dec 2026)
 | Part | Status |
 |------|--------|
 | Topic, research questions, literature review | done |
-| Task 1 — CPU OpenMP simulator (chain + 2D lattice), validated against exact solution | **measured** (chain) |
-| Task 1 — GPU CUDA simulator, validated (same ⟨Z⟩ as CPU) | code validated; full benchmark not run yet |
-| Task 1 — quantum circuit, `tasks/spins/qpu_qiskit.py` | written; gate logic checked against CPU; not yet run in Qiskit or on a QPU |
-| Task 2 — matmul CPU + GPU, `tasks/matmul/` | written; CPU checked against NumPy; GPU not compiled yet |
-| Task 1 — MPS/TEBD strong classical baseline, `tasks/spins/mps_tebd.py` | written; matches the state-vector code on small n |
-| Task 3 — annealing (CPU) + QAOA, `tasks/qubo/` | measured on easy weights (1..100: trivially solved); **hard weights (up to 2^n) added** — `bench_hard.py` and `qaoa_qiskit.py hard` |
-| QPU time/cost model, `qpu_model/model.py` | CPU part fitted to our data (10–25% error); **QPU parameters are assumptions** |
-| Requirements map, `scripts/requirements_map.py` | runs on measured CPU data; GPU and a measured QPU point still missing |
-| Scheduler simulation, `scheduler/simulate.py` | runs end-to-end; numbers are a **method demo, not a result** |
-| Real QPU access | IBM Quantum is not available in Kazakhstan; Quantum Inspire account works (Tuna-5/9/17) |
+| Task 1 — CPU OpenMP (chain + 2D lattice), validated against exact solution | **measured** (chain, n = 10–26) |
+| Task 1 — GPU CUDA, same ⟨Z⟩ as CPU | **measured** (n = 10–27) |
+| Task 1 — MPS/TEBD strong classical baseline | **measured** (n up to 1000; 10, 100, 200 steps) |
+| Task 1 — quantum circuit in Qiskit (`qpu_qiskit.py`) | **measured** on the Aer simulator; matches CPU exactly |
+| Task 1 — **real QPU**, Quantum Inspire Tuna-17 (`run_quantum_inspire.py`) | **measured**: n = 5, 0–4 Trotter steps, two fixed qubit layouts |
+| Task 2 — matmul CPU + GPU | **measured** (N = 256–2048) |
+| Task 3 — annealing (CPU) + QAOA | **measured**, easy and hard instances (weights up to 2^n) |
+| QPU time/cost model (`qpu_model/model.py`) | CPU and GPU fitted to our data (CPU error 0.5–7.8%); QPU parameters: measured point from Tuna-17 + assumed scenarios |
+| Requirements map (`scripts/requirements_map.py`) | with measured Tuna-17 points |
+| Scheduler simulation (`scheduler/simulate.py`) | runs end-to-end; QPU numbers still a **method demo** |
 
-**Honest status:** only Task 1 on CPU is fully measured. `bash run_all.sh` runs everything else.
+`bash run_all.sh` reproduces all classical results; real-QPU runs are done separately (queue times vary).
 
-## QPU requirements map (preliminary)
+## Real QPU results (Quantum Inspire Tuna-17, 2 Dec 2026)
+![decay](figures/qi_decay.png)
+
+Signal kept = ⟨Z⟩ measured / ⟨Z⟩ exact, for the same 5-spin circuit with 0–4 Trotter steps
+on two fixed sets of physical qubits. Fit r = R·(1−e)^N over N two-qubit (CZ) gates
+(`scripts/analyze_qi.py`, `results/qi_fit.json`):
+
+| Physical qubits | Readout factor R | Loss per CZ gate e |
+|---|---|---|
+| 1,4,7,10,13 | 0.91 | 1.2% ± 0.3% |
+| 1,0,2,5,3 | 0.95 | 2.8% ± 0.3% |
+
+- **Qubit choice matters as much as circuit size:** two regions of the same chip differ by 2.3× in
+  error per gate. Without a fixed layout the transpiler picks different qubits for different circuits,
+  which produced an apparent outlier in our first series (grey points).
+- **The chip drifts within hours:** the same circuit on the same qubits gave noticeably different
+  results 1–2 hours apart (recalibration). Every run is time-stamped.
+- **Overhead per job (submit → answer): median 133 s, range 34–1328 s** over 16 runs, while the
+  circuit itself runs in well under a second. A cloud QPU is dominated by queue and network.
+- Tuna-5 and Tuna-9 were **offline** during our session: availability is a real factor too.
+- Emulator check: the same circuit on the QX emulator gives ⟨Z⟩ = 0.982 vs exact 0.980.
+
+## QPU requirements map
 ![requirements map](figures/requirements_map.png)
 
-Below a line the QPU beats the best classical device for that problem size, at the same
-target accuracy (ε = 0.01). Crosses are our *assumed* scenarios, not measurements.
-Preliminary reading, CPU data only: at today's typical gate error (~10⁻²) the QPU does not
-win for any size; it needs roughly 3·10⁻³ or better, and then only for n ≳ 28.
+Below a line the QPU beats the best classical device (CPU or GPU, measured) for that problem size,
+at the same target accuracy (ε = 0.01). Red points are **measured** on Tuna-17 (error bars:
+fit uncertainty and the full range of job times); crosses are assumed scenarios.
+Reading: today's measured QPU (e ≈ 1–3% per gate, ~2 min per job) is **to the right of every
+line** — it does not win at any size. It would need roughly ≤ 3·10⁻³ per gate (≈ 4–10× better)
+to win for n ≳ 30, and ≤ 10⁻³ plus overhead ≲ 100 s for n = 28. Against the stronger MPS
+baseline the 1D chain gives the QPU no window at all (see Limitations).
 
 ## Task 1 results so far (laptop: i7-11800H 8C/16T, RTX 3050 4 GB)
 

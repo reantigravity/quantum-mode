@@ -145,6 +145,9 @@ $PY scheduler/simulate.py && ok "scheduler" || fail "scheduler"
 step "Plots"
 if has_py matplotlib; then
     $PY scripts/plot_spins.py && ok "plots: spins" || fail "plots: spins"
+    if [ -f results/spins_qi.csv ]; then
+        $PY scripts/analyze_qi.py && ok "real QPU analysis" || fail "real QPU analysis"
+    fi
     $PY scripts/requirements_map.py && ok "plots: requirements map" || fail "plots: requirements map"
 else skip "plots (matplotlib not installed)"; fi
 

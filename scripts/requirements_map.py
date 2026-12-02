@@ -72,6 +72,25 @@ def main():
         row = [max_overhead(n, e, fits) for e in (1e-4, 1e-3, 3e-3, 1e-2)]
         print("%4d %12.3g " % (n, classical_best(n, fits)) +
               " ".join("%-10s" % ("%.3g" % v if v > 0 else "never") for v in row))
+    # измеренные точки: настоящий QPU (scripts/analyze_qi.py -> results/qi_fit.json)
+    fit_path = os.path.join(ROOT, "results", "qi_fit.json")
+    if os.path.exists(fit_path):
+        import json
+        with open(fit_path) as f:
+            qi = json.load(f)
+        over = qi["overhead"]["median_s"]
+        measured = [f for f in qi["fits"] if not f["layout"].startswith("auto")]   # смешанные кубиты не годятся
+        for i, fit in enumerate(measured):
+            e = fit["loss_per_cz"]
+            err = fit["loss_per_cz_stderr"]
+            plt.errorbar([e], [over], xerr=[[min(err, e * 0.9)], [err]],
+                         yerr=[[over - qi["overhead"]["min_s"]], [qi["overhead"]["max_s"] - over]],
+                         fmt="o", color="crimson", capsize=3, zorder=6)
+            plt.annotate("%s qubits %s\n(MEASURED)" % (fit["backend"], fit["layout"]), (e, over),
+                         textcoords="offset points", xytext=(-8, -30) if i % 2 else (8, -28), fontsize=7,
+                         color="crimson", ha="right" if i % 2 else "left")
+            print("measured: %s qubits %s  e = %.2f%%  overhead median %.0f s" % (
+                fit["backend"], fit["layout"], 100 * e, over))
     for name, sc in M.SCENARIOS.items():
         plt.scatter([sc["e2"]], [max(sc["latency_s"] + sc["queue_s"], 1e-3)], marker="x", color="k", zorder=5)
         plt.annotate(name + " (assumed)", (sc["e2"], max(sc["latency_s"] + sc["queue_s"], 1e-3)),

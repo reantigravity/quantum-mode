@@ -1,0 +1,33 @@
+{
+ "fits": [
+  {
+   "backend": "Tuna-17",
+   "n": 5,
+   "layout": "1,0,2,5,3",
+   "points": 5,
+   "readout_factor": 0.9492,
+   "loss_per_cz": 0.02836,
+   "loss_per_cz_stderr": 0.0032,
+   "time_from": "2026-12-02T14:06:31Z",
+   "time_to": "2026-12-02T14:44:53Z"
+  },
+  {
+   "backend": "Tuna-17",
+   "n": 5,
+   "layout": "1,4,7,10,13",
+   "points": 5,
+   "readout_factor": 0.9131,
+   "loss_per_cz": 0.01217,
+   "loss_per_cz_stderr": 0.00332,
+   "time_from": "2026-12-02T12:58:18Z",
+   "time_to": "2026-12-02T14:42:47Z"
+  }
+ ],
+ "overhead": {
+  "median_s": 133.395,
+  "min_s": 34.35,
+  "max_s": 1328.2,
+  "runs": 16
+ },
+ "source": "results/spins_qi.csv"
+}
