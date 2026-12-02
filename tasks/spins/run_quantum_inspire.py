@@ -49,6 +49,8 @@ import qpu_qiskit    # noqa: E402  та же схема, что в осталь�
 RES = os.path.join(HERE, "..", "..", "results")
 OUT = os.path.join(RES, "spins_qi.csv")
 RAW = os.path.join(RES, "qi_raw")
+FAIL = os.path.join(RES, "spins_qi_failures.csv")   # таймауты и выключенные машины — тоже данные
+TIMEOUT_S = 3600                                     # сколько ждать ответ (по умолчанию плагин ждёт ~1 мин)
 FIELDS = ["time_utc", "backend", "n", "steps", "shots", "depth_logical", "depth_transpiled",
           "two_qubit_gates_transpiled", "wall_s", "mz_measured", "mz_exact", "abs_error"]
 
@@ -84,6 +86,17 @@ def counts_to_mz(counts, n):
     return qpu_qiskit.mz_from_counts(clean, n)
 
 
+def log_failure(name, n, steps, shots, wall, err):
+    os.makedirs(RES, exist_ok=True)
+    new = not os.path.exists(FAIL)
+    with open(FAIL, "a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["time_utc", "backend", "n", "steps", "shots", "wall_s", "error"])
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        w.writerow([stamp, name, n, steps, shots, "%.1f" % wall, "%s: %s" % (type(err).__name__, err)])
+
+
 def cmd_list():
     for b in provider().backends():
         try:
@@ -110,8 +123,15 @@ def cmd_run(name, n, steps, shots):
     print("submitting... (ожидание может занять от секунд до часов — зависит от очереди)")
 
     t0 = time.time()
-    job = backend.run(compiled, shots=shots)
-    result = job.result()                                   # ждём ответ
+    try:
+        job = backend.run(compiled, shots=shots)
+        result = job.result(timeout=TIMEOUT_S)              # ждём ответ, до TIMEOUT_S секунд
+    except Exception as e:                                  # машина выключена или ответ не пришёл
+        wall = time.time() - t0
+        log_failure(backend.name, n, steps, shots, wall, e)
+        print("\nFAILED after %.1f s: %s" % (wall, e))
+        print("recorded in", os.path.normpath(FAIL), "— just run the same command again")
+        return
     wall = time.time() - t0
 
     counts = result.get_counts()
